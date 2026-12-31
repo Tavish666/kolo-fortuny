@@ -1,3 +1,4 @@
+
 #include <iostream>
 #include <vector>
 #include <string>
@@ -7,6 +8,7 @@
 #include <cctype>
 #include <limits>
 #include <algorithm>
+#include <stdexcept>
 
 using namespace std;
 
@@ -16,28 +18,61 @@ struct Gracz {
     int punkty;
 };
 
-// Stałe 
+// Stałe ułatwiające ewentualną modyfikację na obronie
 const int MIN_GRACZY = 1;
 const int MAX_GRACZY = 3;
 const int MIN_RUND = 1;
 const int MAX_RUND = 10;
 
+// --- FUNKCJE POMOCNICZE I WALIDACJA ---
 
-// Bezpieczne wczytywanie liczby całkowitej z określonego przedziału
-int wczytajLiczbe(const string komunikat, int minVal, int maxVal) {
-    int wartosc;
+// Usuwa spacje i inne białe znaki z początku oraz końca napisu
+string przytnijSpacje(const string& tekst) {
+    size_t start = 0;
+    while (start < tekst.length() && isspace(static_cast<unsigned char>(tekst[start]))) {
+        start++;
+    }
+    size_t koniec = tekst.length();
+    while (koniec > start && isspace(static_cast<unsigned char>(tekst[koniec - 1]))) {
+        koniec--;
+    }
+    return tekst.substr(start, koniec - start);
+}
+
+// Bezpieczne wczytywanie liczby całkowitej z określonego przedziału (bez śmieci na końcu)
+int wczytajLiczbe(const string& komunikat, int minVal, int maxVal) {
+    string wejscie;
     while (true) {
         cout << komunikat;
-        if (cin >> wartosc && wartosc >= minVal && wartosc <= maxVal) {
-            // Czyszczenie bufora po poprawnym wczytaniu liczby
-            cin.ignore(10000, '\n');
-
-            return wartosc;
+        if (!getline(cin, wejscie) || wejscie.empty()) {
+            cout << "  [!] Blad: wejscie nie moze byc puste.\n";
+            continue;
         }
-        cout << "  [!] Blad: podaj liczbe calkowita z zakresu [" << minVal << "-" << maxVal << "].\n";
-        cin.clear();
-        cin.ignore(10000, '\n');
 
+        // Sprawdzamy, czy każdy znak w napisie jest cyfrą
+        bool sameCyfry = true;
+        for (size_t i = 0; i < wejscie.length(); i++) {
+            if (!isdigit(static_cast<unsigned char>(wejscie[i]))) {
+                sameCyfry = false;
+                break;
+            }
+        }
+
+        if (!sameCyfry) {
+            cout << "  [!] Blad: wpisz wylacznie liczbe calkowita bez liter i spacji.\n";
+            continue;
+        }
+
+        try {
+            int wartosc = stoi(wejscie);
+            if (wartosc >= minVal && wartosc <= maxVal) {
+                return wartosc;
+            }
+        } catch (const out_of_range&) {
+            // Obsługa sytuacji, gdy ktoś wpisze np. 99999999999999999999
+        }
+
+        cout << "  [!] Blad: podaj liczbe z zakresu [" << minVal << "-" << maxVal << "].\n";
     }
 }
 
@@ -126,33 +161,27 @@ map<string, vector<string>> utworzBazeHasel() {
     return baza;
 }
 
-// Losuje kategorię i hasło, które nie było jeszcze użyte w tej grze
+// Losuje kategorię i hasło z puli nieużytych jeszcze haseł (bez ryzyka nieskończonej pętli)
 pair<string, string> wylosujUnikalneHaslo(const map<string, vector<string>>& baza, vector<string>& uzyteHasla) {
-    // Zbieramy nazwy wszystkich kategorii do wektora, aby łatwo wylosować indeks
-    vector<string> kategorie;
+    vector<pair<string, string>> dostepneHasla;
+
     for (const auto& para : baza) {
-        kategorie.push_back(para.first);
-    }
-
-    while (true) {
-        string wylosowanaKat = kategorie[rand() % kategorie.size()];
-        const vector<string>& haslaWKategorii = baza.at(wylosowanaKat);
-        string wylosowaneHaslo = haslaWKategorii[rand() % haslaWKategorii.size()];
-
-        // Sprawdzamy, czy hasło znajduje się na liście już rozegranych
-        bool powtorka = false;
-        for (size_t i = 0; i < uzyteHasla.size(); i++) {
-            if (uzyteHasla[i] == wylosowaneHaslo) {
-                powtorka = true;
-                break;
+        string kategoria = para.first;
+        for (const string& haslo : para.second) {
+            if (find(uzyteHasla.begin(), uzyteHasla.end(), haslo) == uzyteHasla.end()) {
+                dostepneHasla.push_back(make_pair(kategoria, haslo));
             }
         }
-
-        if (!powtorka) {
-            uzyteHasla.push_back(wylosowaneHaslo);
-            return make_pair(wylosowanaKat, wylosowaneHaslo);
-        }
     }
+
+    // Zabezpieczenie na wypadek wyczerpania całej bazy
+    if (dostepneHasla.empty()) {
+        return make_pair("", "");
+    }
+
+    int indeks = rand() % dostepneHasla.size();
+    uzyteHasla.push_back(dostepneHasla[indeks].second);
+    return dostepneHasla[indeks];
 }
 
 // Losuje pole na kole: liczby dodatnie = punkty, -1 = STOP, -2 = BANKRUT
@@ -281,10 +310,20 @@ vector<Gracz> konfigurujGraczy() {
         while (true) {
             cout << "Podaj imie gracza " << (i + 1) << ": ";
             getline(cin, imie);
-            if (!imie.empty()) {
+
+            bool maZnak = false;
+            for (size_t j = 0; j < imie.length(); j++) {
+                if (!isspace(static_cast<unsigned char>(imie[j]))) {
+                    maZnak = true;
+                    break;
+                }
+            }
+
+            if (maZnak) {
+                imie = przytnijSpacje(imie);
                 break;
             }
-            cout << "  [!] Imie nie moze byc puste.\n";
+            cout << "  [!] Imie nie moze byc puste ani skladac sie z samych spacji.\n";
         }
         Gracz nowyGracz;
         nowyGracz.imie = imie;
@@ -294,12 +333,18 @@ vector<Gracz> konfigurujGraczy() {
     return gracze;
 }
 
-// Zwraca false, jeśli użytkownik przerwał całą grę z poziomu menu
+// Zwraca false, jeśli użytkownik przerwał całą grę lub zabrakło haseł
 bool rozegrajRunde(int numerRundy, int liczbaRund, const map<string, vector<string>>& baza,
                    vector<string>& uzyteHasla, vector<Gracz>& gracze, int& aktualnyGracz) {
     pair<string, string> wylosowane = wylosujUnikalneHaslo(baza, uzyteHasla);
     string kategoria = wylosowane.first;
     string haslo = wylosowane.second;
+
+    if (haslo.empty()) {
+        cout << "\n  [!] Wyczerpano wszystkie hasla w bazie! Koniec gry.\n";
+        return false;
+    }
+
     string zakryteHaslo = zamaskujHaslo(haslo);
     vector<char> uzyteLitery;
 
@@ -361,7 +406,7 @@ bool rozegrajRunde(int numerRundy, int liczbaRund, const map<string, vector<stri
             string proba;
             getline(cin, proba);
 
-            if (naWielkieLitery(proba) == haslo) {
+            if (naWielkieLitery(przytnijSpacje(proba)) == haslo) {
                 cout << "\n  *** GRATULACJE! Odgadnieto haslo: " << haslo << " ***\n";
                 rundaTrwa = false;
             } else {
@@ -397,6 +442,18 @@ int main() {
             break;
         }
         rozegraneRundy++;
+
+        // Jeśli zostały jeszcze rundy, zapytaj czy grać dalej (wybór 1 lub 2)
+        if (runda < liczbaRund) {
+            cout << "\n  Czy chcesz rozpoczac kolejna runde?\n";
+            cout << "  1. Tak, rozpocznij kolejna runde\n";
+            cout << "  2. Nie, zakoncz gre\n";
+            int decyzja = wczytajLiczbe("  > Wybierz akcje [1-2]: ", 1, 2);
+            if (decyzja == 2) {
+                cout << "\n  Zakonczono gre po " << rozegraneRundy << " rundzie/rundach.\n";
+                break;
+            }
+        }
     }
 
     wyswietlPodsumowanieGry(gracze, rozegraneRundy);
